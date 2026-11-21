@@ -157,32 +157,67 @@ def _capture_instance_world(instance_path, context):
 def resolve_target(context, obj, game_stage):
     """Return ``(mesh_prim_path, instance_world)`` for the replaced mesh.
 
-    Stored USD paths on the object and its mesh data have priority. A hash
-    that is absent from the current game stage is still accepted: the mod
-    layer may override a prim introduced by another capture.
+    Priority (mesh hash selection):
+    1. The object's own ``usd_instance_path`` hash is strictly authoritative when
+       present: if it yields a hash, that mesh target is used (even if absent
+       from ``game_stage``; the mod layer may override/add it). No fallthrough.
+    2. If there is no usable instance hash, fall back to other object USD tags
+       (``usd_prototype_path``, ``usd_prim_path``, ``usd_path``), then
+       ``obj.data.remix_mesh_hash``, then the scene anchor's USD tags, then
+       ``obj.name`` last.
     """
-    candidates = []
-    for source in (getattr(context.scene, "remix_anchor_object_target", None), obj):
-        if source is None:
-            continue
-        for key in ("usd_prototype_path", "usd_prim_path", "usd_instance_path", "usd_path"):
-            value = source.get(key, None)
+    mesh_path = None
+    # 1) OBJECT'S OWN usd_instance_path hash is strictly authoritative.
+    if obj is not None:
+        inst_val = obj.get("usd_instance_path")
+        if inst_val:
+            mesh_hash = _mesh_hash(str(inst_val))
+            if mesh_hash:
+                mesh_path = f"{ROOTNODE_MESHES}/mesh_{mesh_hash}"
+
+    # 2) Other object USD tags (usd_prototype_path, usd_prim_path, usd_path)
+    if mesh_path is None and obj is not None:
+        for key in ("usd_prototype_path", "usd_prim_path", "usd_path"):
+            value = obj.get(key, None)
             if value:
-                candidates.append(str(value))
-    if obj is not None and getattr(obj, "data", None):
+                mesh_hash = _mesh_hash(str(value))
+                if mesh_hash:
+                    mesh_path = f"{ROOTNODE_MESHES}/mesh_{mesh_hash}"
+                    if game_stage is None or game_stage.GetPrimAtPath(mesh_path):
+                        break
+                    mesh_path = None
+
+    # 3) obj.data.remix_mesh_hash
+    if mesh_path is None and obj is not None and getattr(obj, "data", None):
         value = obj.data.get("remix_mesh_hash", None)
         if value:
-            candidates.append(str(value))
-    if obj and obj.name:
-        candidates.append(obj.name)
+            mesh_hash = _mesh_hash(str(value))
+            if mesh_hash:
+                mesh_path = f"{ROOTNODE_MESHES}/mesh_{mesh_hash}"
+                if game_stage is not None and not game_stage.GetPrimAtPath(mesh_path):
+                    mesh_path = None
 
-    mesh_path = None
-    for raw in candidates:
-        mesh_hash = _mesh_hash(raw)
+    # 4) SCENE ANCHOR's tags
+    if mesh_path is None:
+        anchor = getattr(context.scene, "remix_anchor_object_target", None)
+        if anchor is not None:
+            for key in ("usd_prototype_path", "usd_prim_path", "usd_instance_path", "usd_path"):
+                value = anchor.get(key, None)
+                if value:
+                    mesh_hash = _mesh_hash(str(value))
+                    if mesh_hash:
+                        mesh_path = f"{ROOTNODE_MESHES}/mesh_{mesh_hash}"
+                        if game_stage is None or game_stage.GetPrimAtPath(mesh_path):
+                            break
+                        mesh_path = None
+
+    # 5) obj.name last
+    if mesh_path is None and obj and obj.name:
+        mesh_hash = _mesh_hash(obj.name)
         if mesh_hash:
             mesh_path = f"{ROOTNODE_MESHES}/mesh_{mesh_hash}"
-            if game_stage is None or game_stage.GetPrimAtPath(mesh_path):
-                break
+            if game_stage is not None and not game_stage.GetPrimAtPath(mesh_path):
+                mesh_path = None
 
     instance_path = obj.get("usd_instance_path") if obj else None
     instance_world = None
@@ -205,8 +240,16 @@ def asset_path_for(context, project_root, obj):
     If multiple mesh objects resolve to the same base asset filename, disambiguate
     with a deterministic suffix derived from the object name.
     """
+    mesh_token = None
     instance_path = obj.get("usd_instance_path") or ""
     mesh_token = _mesh_hash(instance_path)
+    if not mesh_token:
+        for key in ("usd_prototype_path", "usd_prim_path", "usd_path"):
+            v = obj.get(key, None)
+            if v:
+                mesh_token = _mesh_hash(str(v))
+                if mesh_token:
+                    break
     if mesh_token:
         base_name = f"mesh_{mesh_token}"
     else:
@@ -218,8 +261,16 @@ def asset_path_for(context, project_root, obj):
         for o in bpy.data.objects:
             if getattr(o, "type", None) != "MESH":
                 continue
+            o_tok = None
             o_inst = o.get("usd_instance_path") or ""
             o_tok = _mesh_hash(o_inst)
+            if not o_tok:
+                for key in ("usd_prototype_path", "usd_prim_path", "usd_path"):
+                    v = o.get(key, None)
+                    if v:
+                        o_tok = _mesh_hash(str(v))
+                        if o_tok:
+                            break
             if o_tok:
                 o_base = f"mesh_{o_tok}"
             else:
@@ -386,7 +437,19 @@ def write_asset(stage, context, obj, points_matrix, up_axis, project_root,
 
         normal_matrix = points_matrix.to_3x3().inverted_safe().transposed()
         corner_normals = get_corner_normals_compatible(mesh_data)
-        mesh_hash = _mesh_hash(obj.get("usd_instance_path") or obj.name)
+        mesh_hash = None
+        inst_val = obj.get("usd_instance_path")
+        if inst_val:
+            mesh_hash = _mesh_hash(str(inst_val))
+        if not mesh_hash:
+            for key in ("usd_prototype_path", "usd_prim_path", "usd_path"):
+                v = obj.get(key, None)
+                if v:
+                    mesh_hash = _mesh_hash(str(v))
+                    if mesh_hash:
+                        break
+        if not mesh_hash:
+            mesh_hash = _mesh_hash(obj.name)
         source_colors, source_opacity = capture_display_primvars(context, game_stage, mesh_hash)
         blender_colors, blender_opacity = _mesh_color_attributes(mesh_data, len(mesh_data.vertices))
         colors = blender_colors or source_colors
