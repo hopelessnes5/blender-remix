@@ -8,6 +8,7 @@ import bmesh
 import mathutils
 import math
 import re
+import time
 import traceback
 from bpy_extras.io_utils import ExportHelper
 from bpy.props import StringProperty, BoolProperty, EnumProperty
@@ -1696,6 +1697,7 @@ def _export_remix_objects(operator, context, target_filepath, selected_objects, 
         if layer.ExportToString() != snapshot and not layer.ImportFromString(snapshot):
             raise RuntimeError('Could not restore USD layer after failed export')
 
+    authored_prim_paths = []
     try:
         for obj in selected_objects:
             if obj.type not in ('MESH', 'LIGHT') or (material_replacement_mode and obj.type != 'MESH'):
@@ -1715,9 +1717,22 @@ def _export_remix_objects(operator, context, target_filepath, selected_objects, 
                 else:
                     export_successful = export_light(operator, context, obj, stage, project_root_dir, target_filepath_abs, _texture_transaction=tx)
             except Exception as e:
-                operator.report({'ERROR'}, f"Error exporting {obj.name}: {e}")
+                msg = str(e)
+                low = msg.lower()
+                if ('access denied' in low or 'permission denied' in low or 'cannot access' in low
+                        or 'being used by another process' in low or 'отказано в доступе' in msg):
+                    msg = msg + " (target file is locked by another process — close it and retry)"
+                operator.report({'ERROR'}, f"Error exporting {obj.name}: {msg}")
             if export_successful:
                 success_count += 1
+                if obj.type == 'LIGHT':
+                    p = obj.get('usd_light_path')
+                    if p and isinstance(p, str):
+                        authored_prim_paths.append(p)
+                elif obj.type == 'MESH':
+                    p = obj.get('remix_reference_prim_path') or obj.get('remix_mesh_prim_path')
+                    if p and isinstance(p, str):
+                        authored_prim_paths.append(p)
             else:
                 fail_count += 1
                 restore_layer(item_usd)
@@ -1732,9 +1747,93 @@ def _export_remix_objects(operator, context, target_filepath, selected_objects, 
             for tx in transactions:
                 tx.publish()
             if layer.dirty:
-                write_guard.ensure_writable_layer(layer)
-                if not layer.Save():
-                    raise RuntimeError('USD layer Save returned false')
+                lower_path = target_filepath_abs.lower()
+                is_usda = lower_path.endswith('.usda')
+                if is_usda:
+                    # In-place write for .usda to avoid USD temp+rename (can fail with Access denied on Windows
+                    # if the file is locked by another process). Keep layer.Save() behavior for binary formats.
+                    last_save_err = None
+                    exported_text = None
+                    try:
+                        exported_text = layer.ExportToString()
+                    except Exception as e:
+                        last_save_err = e
+                    if last_save_err is None:
+                        for attempt in range(3):
+                            try:
+                                write_guard.ensure_writable_layer(layer)
+                                with open(target_filepath_abs, 'w', encoding='utf-8', newline='') as f:
+                                    f.write(exported_text)
+                                last_save_err = None
+                                break
+                            except (PermissionError, OSError) as e:
+                                last_save_err = e
+                            except Exception as e:
+                                last_save_err = e
+                            if attempt < 2:
+                                time.sleep(0.15)
+                    if last_save_err is not None:
+                        raise RuntimeError(
+                            f"Failed to save USD layer to '{target_filepath_abs}' after retries. "
+                            "The target file may be locked by another process (editor, game, another Blender, etc.). "
+                            "Close programs using it and retry."
+                        ) from last_save_err
+                    # Keep in-memory layer consistent with disk if a reload API is available.
+                    try:
+                        layer.Reload()
+                    except Exception:
+                        try:
+                            layer.Reload(force=True)
+                        except Exception:
+                            pass
+                else:
+                    last_save_err = None
+                    for attempt in range(3):
+                        try:
+                            write_guard.ensure_writable_layer(layer)
+                            if layer.Save():
+                                last_save_err = None
+                                break
+                            last_save_err = RuntimeError('USD layer Save returned false')
+                        except Exception as e:
+                            last_save_err = e
+                        if attempt < 2:
+                            time.sleep(0.15)
+                    if last_save_err is not None:
+                        raise RuntimeError(
+                            f"Failed to save USD layer to '{target_filepath_abs}' after retries. "
+                            "The target file may be locked by another process (editor, game, another Blender, etc.). "
+                            "Close programs using it and retry."
+                        ) from last_save_err
+        # Verify persistence by reading the saved file from disk (avoid USD cached-layer false positives).
+        if success_count and authored_prim_paths:
+            lower_path = target_filepath_abs.lower()
+            if lower_path.endswith('.usda'):
+                try:
+                    with open(target_filepath_abs, 'r', encoding='utf-8', errors='replace') as f:
+                        file_text = f.read()
+                except Exception as e:
+                    operator.report({'ERROR'}, f"Export verification failed: could not read saved file '{target_filepath_abs}': {e}")
+                    raise RuntimeError(f'Could not read saved file for verification: {target_filepath_abs}') from e
+                missing_paths = []
+                for prim_path in authored_prim_paths:
+                    marker = prim_path.rsplit('/', 1)[-1] if '/' in prim_path else prim_path
+                    if marker not in file_text:
+                        missing_paths.append(prim_path)
+                if missing_paths:
+                    operator.report({'ERROR'}, f"Export verification failed for '{target_filepath_abs}': missing prim marker(s) after save: {', '.join(missing_paths)}")
+                    raise RuntimeError(f'Missing prim marker(s) after save in {target_filepath_abs}: {", ".join(missing_paths)}')
+            else:
+                # Binary/usdc or other formats: sanity check file exists and has size > 0
+                try:
+                    if not os.path.exists(target_filepath_abs) or os.path.getsize(target_filepath_abs) <= 0:
+                        operator.report({'ERROR'}, f"Export verification failed: saved file '{target_filepath_abs}' is missing or empty.")
+                        raise RuntimeError(f'Saved file missing or empty: {target_filepath_abs}')
+                except RuntimeError:
+                    raise
+                except Exception as e:
+                    operator.report({'ERROR'}, f"Export verification failed: could not stat saved file '{target_filepath_abs}': {e}")
+                    raise RuntimeError(f'Could not stat saved file for verification: {target_filepath_abs}') from e
     except Exception as e:
         rollback_errors = []
         try:
@@ -1758,6 +1857,12 @@ def _export_remix_objects(operator, context, target_filepath, selected_objects, 
         for tx in transactions:
             tx.close()
 
+    if success_count:
+        try:
+            invalidate_game_stage_cache(getattr(context.scene, 'remix_mod_file_path', None))
+        except Exception:
+            pass
+    operator.report({'INFO'}, f"Exported {success_count} objects to {target_filepath_abs}")
     print(f"--- Export Finished: {success_count} succeeded, {fail_count} failed ---")
     return True, success_count, fail_count
 

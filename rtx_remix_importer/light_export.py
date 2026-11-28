@@ -256,6 +256,5 @@ def export_light(context, obj, sublayer_stage, project_root, target_sublayer_pat
             ).Set("strongerThanDescendants")
 
     obj["usd_light_path"] = str(light_path)
-    edit_layer.Save()
-    report({"INFO"}, f"Finished Exporting Light: {obj.name} -> {light_path}")
+    report({"INFO"}, f"Finished Exporting Light (staged): {obj.name} -> {light_path}")
     return True

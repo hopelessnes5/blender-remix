@@ -45,6 +45,11 @@ from .operators.asset_manager_ops import (
 from . import camera_menu
 from .project_panel import (
     PT_RemixProjectPanel,
+    PT_RemixSublayersPanel,
+    PT_RemixExportPanel,
+    PT_RemixExportSettingsPanel,
+    PT_RemixAssetDirectoriesPanel,
+    PT_RemixExportedAssetsPanel,
 )
 from .asset_panel import (
     PT_RemixAssetProcessingPanel,
@@ -93,6 +98,11 @@ operator_classes = [
 # List of all panel classes for registration
 panel_classes = [
     PT_RemixProjectPanel,
+    PT_RemixSublayersPanel,
+    PT_RemixExportPanel,
+    PT_RemixExportSettingsPanel,
+    PT_RemixAssetDirectoriesPanel,
+    PT_RemixExportedAssetsPanel,
     PT_RemixAssetProcessingPanel,
     PT_RemixCapturePanel,
     PT_RemixMaterialPanel,
