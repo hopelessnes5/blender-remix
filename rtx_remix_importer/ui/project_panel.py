@@ -2,6 +2,7 @@ import bpy
 from .operators.project_ops import *
 from .operators.sync_ops import *
 from .operators.hide_ops import HideCapturedMesh, ShowCapturedMesh
+from .operators.asset_ops import SelectObjectByName, InvalidateRemixSingleAsset
 
 
 def _truncate_path(path_str, keep_start=20, keep_end=24):
@@ -240,40 +241,18 @@ class PT_RemixExportPanel(bpy.types.Panel):
             )
 
             if not scene.remix_active_sublayer_path:
-                # Show warning if no sublayer is selected
+                # Hint when no sublayer is selected
                 warning_row = layout.row()
                 warning_row.label(text="Select a layer to export", icon='INFO')
 
-
-class PT_RemixExportSettingsPanel(bpy.types.Panel):
-    bl_label = "RTX Remix Export Settings"
-    bl_idname = "SCENE_PT_remix_export_settings"
-    bl_space_type = 'VIEW_3D'
-    bl_region_type = 'UI'
-    bl_category = "RTX Remix"
-    bl_order = 4
-    bl_context = ""
-
-    def draw(self, context):
-        layout = self.layout
-        scene = context.scene
-
-        # --- Export Settings ---
-        if scene.remix_mod_file_path:  # Only show if a project is loaded
+            # Compact export settings (merged)
             box_export_settings = layout.box()
             box_export_settings.label(text="Export Settings", icon='EXPORT')
             row_scale = box_export_settings.row()
             row_scale.prop(scene, "remix_export_scale")
-            # Add Auto Apply Transforms option
-            row_transform = box_export_settings.row()
-            row_transform.prop(scene, "remix_auto_apply_transforms")
             box_export_settings.prop(scene, "remix_normal_export_encoding")
             row_inherit = box_export_settings.row()
             row_inherit.prop(scene, "remix_inherit_parent_material")
-            # Add Hide Original Mesh option
-            row_hide_original = box_export_settings.row()
-            row_hide_original.prop(scene, "remix_hide_original_mesh")
-            # Add Anchor selection to the Export settings
             row_anchor = box_export_settings.row()
             row_anchor.prop(scene, "remix_anchor_object_target", text="Anchor mesh (optional)")
 
@@ -284,7 +263,7 @@ class PT_RemixAssetDirectoriesPanel(bpy.types.Panel):
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = "RTX Remix"
-    bl_order = 5
+    bl_order = 4
     bl_context = ""
     bl_options = {'DEFAULT_CLOSED'}
 
@@ -302,13 +281,13 @@ class PT_RemixAssetDirectoriesPanel(bpy.types.Panel):
             row_texture_dir.prop(scene, "remix_custom_texture_dir")
 
 
-class PT_RemixExportedAssetsPanel(bpy.types.Panel):
-    bl_label = "RTX Remix Exported Assets"
-    bl_idname = "SCENE_PT_remix_exported_assets"
+class PT_RemixLegacyAssetToolsPanel(bpy.types.Panel):
+    bl_label = "Legacy — Asset Processing & Exported Assets"
+    bl_idname = "SCENE_PT_remix_legacy_assets"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = "RTX Remix"
-    bl_order = 6
+    bl_order = 5
     bl_context = ""
     bl_options = {'DEFAULT_CLOSED'}
 
@@ -316,103 +295,98 @@ class PT_RemixExportedAssetsPanel(bpy.types.Panel):
         layout = self.layout
         scene = context.scene
 
-        # --- Asset Management Section ---
+        note_box = layout.box()
+        note_box.label(text="Legacy tools (kept for compatibility).", icon='INFO')
+
         if scene.remix_mod_file_path:
             layout.separator()
             box_assets = layout.box()
             box_assets.label(text="Exported Assets", icon='OUTLINER_OB_MESH')
 
-            # Scan button
             row_scan = box_assets.row()
             row_scan.operator("remix.scan_exported_assets", text="Scan Assets", icon='FILE_REFRESH')
 
-            # Get exported assets
             exported_assets = scene.get("_remix_exported_assets", [])
-
             if exported_assets:
-                # Filter assets based on toggle
                 assets_in_scene = [a for a in exported_assets if a.get('in_scene', False)]
                 show_not_in_scene = scene.remix_show_assets_not_in_scene
-
-                # Choose which assets to display
                 if show_not_in_scene:
                     assets_to_display = exported_assets
                 else:
                     assets_to_display = assets_in_scene
-
-                # Summary
                 total_count = len(exported_assets)
                 mesh_count = sum(1 for a in exported_assets if a.get('type') == 'MESH')
                 light_count = sum(1 for a in exported_assets if a.get('type') == 'LIGHT')
                 in_scene_count = len(assets_in_scene)
                 not_in_scene_count = total_count - in_scene_count
-
                 summary_row = box_assets.row()
                 summary_row.label(text=f"Total: {total_count} ({in_scene_count} in scene, {not_in_scene_count} not) | {mesh_count}M, {light_count}L")
-
-                # Add toggle for showing assets not in scene
                 toggle_row = box_assets.row()
                 toggle_row.prop(scene, "remix_show_assets_not_in_scene", toggle=True)
-
                 box_assets.separator()
-
-                # Show assets based on filter
                 if assets_to_display:
-                    # Create scrollable column with max height
                     col_assets = box_assets.column(align=True)
-
-                    # Limit the number of rows visible before scrolling
                     max_rows = 10
-                    for idx, asset in enumerate(assets_to_display[:max_rows * 5]):  # Allow many items but UI will scroll
-                        # Find the original index in the full list for the delete operator
+                    for idx, asset in enumerate(assets_to_display[:max_rows * 5]):
                         i = exported_assets.index(asset)
-
                         asset_name = asset.get('name', 'Unknown')
                         asset_type = asset.get('type', 'UNKNOWN')
                         sublayer = asset.get('sublayer', '')
-
                         row = col_assets.row(align=True)
-
-                        # Icon based on type
                         if asset_type == 'MESH':
                             type_icon = 'MESH_DATA'
                         elif asset_type == 'LIGHT':
                             type_icon = 'LIGHT'
                         else:
                             type_icon = 'QUESTION'
-
-                        # Status icon
                         if asset.get('in_scene', False):
                             status_icon = 'CHECKMARK'
                             row.enabled = True
                         else:
                             status_icon = 'X'
                             row.alert = True
-
-                        # Asset name label
                         label_row = row.row()
                         label_row.label(text=asset_name, icon=type_icon)
-
-                        # Sublayer label (smaller, grayed)
                         sublayer_row = row.row()
                         sublayer_row.scale_x = 0.6
                         sublayer_row.enabled = False
                         sublayer_row.label(text=f"({sublayer})")
-
-                        # Status
                         status_row = row.row()
                         status_row.alignment = 'RIGHT'
                         status_row.label(text="", icon=status_icon)
-
-                        # Select button (only enabled if asset is in scene)
                         if asset.get('in_scene', False):
                             select_op = row.operator("remix.select_exported_asset", text="", icon='RESTRICT_SELECT_OFF')
                             select_op.asset_index = i
-
-                        # Delete button
                         delete_op = row.operator("remix.delete_exported_asset", text="", icon='TRASH')
                         delete_op.asset_index = i
                 else:
                     box_assets.label(text="All assets in scene - nothing to manage!", icon='CHECKMARK')
             else:
                 box_assets.label(text="No assets found. Click 'Scan Assets' to refresh.", icon='INFO')
+
+        # --- Asset Processing (legacy) available without a loaded project ---
+        box = layout.box()
+        box.label(text="Asset Management (Legacy)", icon='FILE_REFRESH')
+        row = box.row()
+        row.operator("object.rtx_remix_invalidate_assets", icon='TRASH', text="Invalidate Selected Assets")
+
+        box = layout.box()
+        box.label(text="Processed Assets (Legacy)", icon='CHECKMARK')
+        processed_count = 0
+        for obj in bpy.data.objects:
+            if obj.type == 'MESH' and "remix_processed" in obj and obj["remix_processed"]:
+                processed_count += 1
+        row = box.row()
+        row.label(text=f"Total: {processed_count} assets")
+        if processed_count > 0:
+            box.separator()
+            col = box.column()
+            for obj in bpy.data.objects:
+                if obj.type == 'MESH' and "remix_processed" in obj and obj["remix_processed"]:
+                    row = col.row(align=True)
+                    icon = 'RESTRICT_SELECT_OFF' if obj.select_get() else 'OBJECT_DATA'
+                    row.label(text=obj.name, icon=icon)
+                    select_op = row.operator(SelectObjectByName.bl_idname, text="", icon='RESTRICT_SELECT_OFF')
+                    select_op.object_name = obj.name
+                    invalidate_op = row.operator(InvalidateRemixSingleAsset.bl_idname, text="", icon='TRASH')
+                    invalidate_op.object_name = obj.name

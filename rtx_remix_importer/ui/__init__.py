@@ -47,18 +47,16 @@ from .project_panel import (
     PT_RemixProjectPanel,
     PT_RemixSublayersPanel,
     PT_RemixExportPanel,
-    PT_RemixExportSettingsPanel,
     PT_RemixAssetDirectoriesPanel,
-    PT_RemixExportedAssetsPanel,
-)
-from .asset_panel import (
-    PT_RemixAssetProcessingPanel,
+    PT_RemixLegacyAssetToolsPanel,
 )
 from .capture_panel import (
     PT_RemixCapturePanel,
     register_previews,
     unregister_previews,
     on_depsgraph_update,
+    register_capture_handlers,
+    unregister_capture_handlers,
 )
 from .capture_list import (
     RemixCaptureListItem,
@@ -100,10 +98,8 @@ panel_classes = [
     PT_RemixProjectPanel,
     PT_RemixSublayersPanel,
     PT_RemixExportPanel,
-    PT_RemixExportSettingsPanel,
     PT_RemixAssetDirectoriesPanel,
-    PT_RemixExportedAssetsPanel,
-    PT_RemixAssetProcessingPanel,
+    PT_RemixLegacyAssetToolsPanel,
     PT_RemixCapturePanel,
     PT_RemixMaterialPanel,
 ]
@@ -137,12 +133,25 @@ def register():
     for cls in menu_classes:
         bpy.utils.register_class(cls)
     register_previews()
-    bpy.app.handlers.depsgraph_update_post.append(on_depsgraph_update)
+    if on_depsgraph_update not in bpy.app.handlers.depsgraph_update_post:
+        bpy.app.handlers.depsgraph_update_post.append(on_depsgraph_update)
+    register_capture_handlers()
 
 def unregister():
     """Unregister all UI components."""
-    bpy.app.handlers.depsgraph_update_post.remove(on_depsgraph_update)
-    unregister_previews()
+    try:
+        if on_depsgraph_update in bpy.app.handlers.depsgraph_update_post:
+            bpy.app.handlers.depsgraph_update_post.remove(on_depsgraph_update)
+    except Exception as e:
+        print(f"[RTX Remix] warning - failed to remove on_depsgraph_update handler: {e}")
+    try:
+        unregister_capture_handlers()
+    except Exception as e:
+        print(f"[RTX Remix] warning - unregister_capture_handlers failed: {e}")
+    try:
+        unregister_previews()
+    except Exception as e:
+        print(f"[RTX Remix] warning - unregister_previews failed: {e}")
     for cls in reversed(menu_classes):
         bpy.utils.unregister_class(cls)
     for cls in reversed(panel_classes):
@@ -153,4 +162,4 @@ def unregister():
         bpy.utils.unregister_class(cls)
     unregister_properties()
     for cls in reversed(property_group_classes):
-        bpy.utils.unregister_class(cls) 
+        bpy.utils.unregister_class(cls)

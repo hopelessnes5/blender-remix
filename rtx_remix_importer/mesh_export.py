@@ -33,6 +33,7 @@ except ImportError:  # pxr is supplied by Blender, not by pip
 from . import write_guard
 from .core_utils import get_corner_normals_compatible, to_mesh_clear_compatible
 from .nvidia_core.constants import ROOTNODE_MESHES, ROOTNODE_INSTANCES
+from .nvidia_core.geometry import is_trs_representable
 
 _HASH_RE = re.compile(r"(?:mesh|inst)_([0-9A-F]{16})")
 _DEFAULT_MATERIAL = "AperturePBR_Opacity.mdl"
@@ -60,6 +61,29 @@ def _identity_xform(prim):
 def _mesh_hash(path):
     match = _HASH_RE.search(str(path or ""))
     return match.group(1) if match else None
+
+
+def _anchor_mesh_prim_path(anchor_obj):
+    """Normalize anchor object to a mesh prototype prim path.
+
+    Reads usd_prim_path/usd_instance_path/usd_path, requires a string starting with '/',
+    returns prefix up to and including the first path component starting with 'mesh_'.
+    Returns None when unusable or when no 'mesh_' component exists (e.g. only an instance path).
+    """
+    if not anchor_obj:
+        return None
+    raw = (
+        anchor_obj.get("usd_prim_path")
+        or anchor_obj.get("usd_instance_path")
+        or anchor_obj.get("usd_path")
+    )
+    if not raw or not isinstance(raw, str) or not raw.startswith("/"):
+        return None
+    parts = raw.split("/")
+    for index, part in enumerate(parts):
+        if part.startswith("mesh_"):
+            return "/".join(parts[:index + 1])
+    return None
 
 
 def bake_transforms(obj):
@@ -647,26 +671,59 @@ def author_reference(stage, mesh_path, asset_rel, hide_original, report, preferr
     return holder_path
 
 
-def author_new_mesh(stage, asset_rel, report):
-    """Add a brand new mesh prototype and instance when no target exists."""
-    mesh_hash = uuid.uuid4().hex[:16].upper()
+def author_new_mesh(stage, asset_rel, report, instance_parent_path=None, instance_local_matrix=None, mesh_hash=None, instance_scale_override=None):
+    """Add a brand new mesh prototype and instance when no target exists.
+
+    If instance_parent_path is provided, the instance is authored as a child of that
+    anchor prim path with TRS from instance_local_matrix (translation in capture/USD units).
+    Rotation from decomposed matrix; scale from decomposed matrix unless instance_scale_override is set.
+    """
+    if mesh_hash is None:
+        mesh_hash = uuid.uuid4().hex[:16].upper()
     mesh_path = f"{ROOTNODE_MESHES}/mesh_{mesh_hash}"
-    instance_path = f"{ROOTNODE_INSTANCES}/inst_{mesh_hash}_0"
     edit_layer = stage.GetEditTarget().GetLayer()
     write_guard.ensure_writable_layer(edit_layer)
 
     mesh_prim = stage.DefinePrim(mesh_path, "Xform")
     Usd.ModelAPI(mesh_prim).SetKind("assembly")
     _identity_xform(mesh_prim)
-    holder = stage.DefinePrim(f"{mesh_path}/ref_{uuid.uuid4().hex}", "Xform")
+    holder_path = f"{mesh_path}/ref_{mesh_hash}"
+    holder = stage.DefinePrim(holder_path, "Xform")
     _set_attr(holder, "IsRemixRef", Sdf.ValueTypeNames.Bool, True, custom=True)
     _identity_xform(holder)
+    holder.GetReferences().ClearReferences()
     holder.GetReferences().AddReference(assetPath=asset_rel.replace("\\", "/"))
 
+    if instance_parent_path is None:
+        instance_path = f"{ROOTNODE_INSTANCES}/inst_{mesh_hash}_0"
+        instance = stage.DefinePrim(instance_path, "Xform")
+        _identity_xform(instance)
+        instance.GetReferences().AddReference(Sdf.Reference(primPath=Sdf.Path(mesh_path)))
+        report({"INFO"}, f"  New Remix mesh {mesh_path} and instance {instance_path}")
+        return mesh_path, instance_path
+
+    parent_path = Sdf.Path(instance_parent_path)
+    parent_prim = stage.GetPrimAtPath(parent_path)
+    if not parent_prim or not parent_prim.IsValid():
+        parent_spec = Sdf.CreatePrimInLayer(edit_layer, parent_path)
+        parent_spec.specifier = Sdf.SpecifierOver
+    instance_name = f"inst_{mesh_hash}_0"
+    instance_path = f"{instance_parent_path}/{instance_name}"
     instance = stage.DefinePrim(instance_path, "Xform")
-    _identity_xform(instance)
-    instance.GetReferences().AddReference(primPath=Sdf.Path(mesh_path))
-    report({"INFO"}, f"  New Remix mesh {mesh_path} and instance {instance_path}")
+    if instance_local_matrix is not None:
+        loc, rot, scale_vec = instance_local_matrix.decompose()
+        if instance_scale_override is not None:
+            scale_vec = instance_scale_override
+        xform = UsdGeom.XformCommonAPI(instance)
+        xform.SetTranslate(Gf.Vec3d(loc[0], loc[1], loc[2]))
+        euler = tuple(math.degrees(angle) for angle in rot.to_euler("XYZ"))
+        xform.SetRotate(Gf.Vec3f(*euler), UsdGeom.XformCommonAPI.RotationOrderXYZ)
+        xform.SetScale(Gf.Vec3f(*scale_vec))
+    else:
+        _identity_xform(instance)
+    instance.GetReferences().ClearReferences()
+    instance.GetReferences().AddReference(Sdf.Reference(primPath=Sdf.Path(mesh_path)))
+    report({"INFO"}, f"  New Remix mesh {mesh_path} and anchored instance {instance_path}")
     return mesh_path, instance_path
 
 
@@ -677,24 +734,87 @@ def export_mesh(context, obj, sublayer_stage, project_root, target_sublayer_path
         return False
 
     scale = context.scene.remix_export_scale or 1.0
-    if getattr(context.scene, "remix_auto_apply_transforms", False):
-        bake_transforms(obj)
+    anchor = getattr(context.scene, "remix_anchor_object_target", None)
 
-    mesh_path, instance_world = resolve_target(context, obj, game_stage)
-    points_matrix = mathutils.Matrix.Scale(1.0 / scale, 4) @ obj.matrix_world
-    if instance_world is not None:
-        points_matrix = get_safe_matrix_inverse(instance_world) @ points_matrix
+    if anchor is None:
+        # RULE A: no anchor bound => replace that same mesh; do not bake rotation/location into points.
+        mesh_path, instance_world = resolve_target(context, obj, game_stage)
+        if not mesh_path:
+            report({"ERROR"}, f"Cannot export {obj.name}: no target mesh prim could be resolved (rule A requires replacing an existing mesh).")
+            return False
+        # RULE A is mesh-local: scale-only unit conversion. obj.matrix_world.to_scale() includes unit_scale * captured instance/prototype
+        # scale * user scale; mesh points are prototype-local raw USD, and USD re-applies instance transform, so divide out instance scale
+        # to avoid double application. Translation/rotation intentionally not baked.
+        sx, sy, sz = obj.matrix_world.to_scale()
+        if instance_world is not None:
+            try:
+                isx, isy, isz = instance_world.to_scale()
+            except Exception:
+                isx = isy = isz = 1.0
+        else:
+            isx = isy = isz = 1.0
+        eps = 1e-9
+        fx = (sx / isx) / scale if abs(isx) > eps else (sx / scale)
+        fy = (sy / isy) / scale if abs(isy) > eps else (sy / scale)
+        fz = (sz / isz) / scale if abs(isz) > eps else (sz / scale)
+        points_matrix = mathutils.Matrix.Diagonal((fx, fy, fz, 1.0))
+        obj_inherit = obj.get(
+            "remix_inherit_parent_material",
+            getattr(context.scene, "remix_inherit_parent_material", True),
+        )
+        asset_path = asset_path_for(context, project_root, obj)
+        asset_stage = Usd.Stage.Open(asset_path) if os.path.exists(asset_path) else Usd.Stage.CreateNew(asset_path)
+        write_guard.ensure_writable_layer(asset_stage.GetRootLayer(), open_path=asset_path)
+        up_axis = UsdGeom.GetStageUpAxis(game_stage) if game_stage else UsdGeom.Tokens.z
+        written = write_asset(
+            asset_stage, context, obj, points_matrix, up_axis, project_root,
+            target_sublayer_path, obj_inherit, export_material_fn, report,
+            game_stage=game_stage,
+        )
+        if written is None:
+            return False
+        _asset_mesh_path, material_path = written
+        relative = os.path.relpath(asset_path, os.path.dirname(target_sublayer_path)).replace("\\", "/")
+        if not relative.startswith("."):
+            relative = "./" + relative
+        agg_hide = True
+        holder = author_reference(
+            sublayer_stage, mesh_path, relative, agg_hide, report,
+            preferred_holder_path=obj.get("remix_reference_prim_path"),
+        )
+        obj["remix_reference_prim_path"] = holder
+        sublayer_stage.GetRootLayer().Save()
+        obj["remix_processed"] = True
+        obj["remix_mesh_file_path"] = asset_path
+        obj["remix_material_path"] = str(material_path) if material_path else ""
+        return True
 
-    # Per-object binding rule overrides (fallback to scene defaults).
+    # RULE B: anchor is not None => ADD mesh(es) to anchor.
+    if obj == anchor:
+        report({"ERROR"}, "Cannot export: the anchor object cannot be exported as an added mesh (would duplicate coincident geometry). Choose a different object or clear the anchor.")
+        return False
+    anchor_parent = _anchor_mesh_prim_path(anchor)
+    if not anchor_parent:
+        report({"ERROR"}, f"Cannot export {obj.name}: anchor '{anchor.name}' has no usable USD prim path (need usd_prim_path/usd_instance_path/usd_path containing 'mesh_').")
+        return False
+    try:
+        rel = anchor.matrix_world.inverted() @ obj.matrix_world
+    except ValueError:
+        report({"ERROR"}, f"Cannot export {obj.name}: anchor '{anchor.name}' has a singular world matrix.")
+        return False
+    except Exception:
+        report({"ERROR"}, f"Cannot compute relative transform for {obj.name}: invalid anchor/world matrix.")
+        return False
+    if not is_trs_representable(rel):
+        report({"ERROR"}, f"Cannot export {obj.name}: relative transform is not TRS-representable (may include shear or non-orthonormal scale). Apply object/parent transforms first.")
+        return False
+    # Unit conversion (scale-only) consistent with rule A: points carry obj_world_scale/export_scale.
+    sx, sy, sz = obj.matrix_world.to_scale()
+    points_matrix = mathutils.Matrix.Diagonal((sx / scale, sy / scale, sz / scale, 1.0))
     obj_inherit = obj.get(
         "remix_inherit_parent_material",
         getattr(context.scene, "remix_inherit_parent_material", True),
     )
-    obj_hide = obj.get(
-        "remix_hide_original_mesh",
-        getattr(context.scene, "remix_hide_original_mesh", True),
-    )
-
     asset_path = asset_path_for(context, project_root, obj)
     asset_stage = Usd.Stage.Open(asset_path) if os.path.exists(asset_path) else Usd.Stage.CreateNew(asset_path)
     write_guard.ensure_writable_layer(asset_stage.GetRootLayer(), open_path=asset_path)
@@ -706,44 +826,39 @@ def export_mesh(context, obj, sublayer_stage, project_root, target_sublayer_path
     )
     if written is None:
         return False
-    asset_mesh_path, material_path = written
-
+    _asset_mesh_path, material_path = written
     relative = os.path.relpath(asset_path, os.path.dirname(target_sublayer_path)).replace("\\", "/")
     if not relative.startswith("."):
         relative = "./" + relative
-    if mesh_path:
-        # Mesh-prim-level hide_original is aggregated across all Blender objects
-        # assigned to this mesh_path: if ANY assigned object requests hide, the
-        # mesh prim authors references=None (replace capture); otherwise reference
-        # edits are cleared (append/keep capture). Recomputed from objects whose
-        # remix_reference_prim_path is under mesh_path on each authoring pass.
-        agg_hide = bool(obj_hide)
+    # Normalize instance scale: points already scaled by (obj_ws/scale), so instance scale = rel_scale / (obj_ws/scale).
+    rel_loc, rel_rot, rel_scale = rel.decompose()
+    obj_scale_comp = (sx / scale, sy / scale, sz / scale)
+    inst_scale_override = (
+        rel_scale[0] / obj_scale_comp[0] if obj_scale_comp[0] != 0 else rel_scale[0],
+        rel_scale[1] / obj_scale_comp[1] if obj_scale_comp[1] != 0 else rel_scale[1],
+        rel_scale[2] / obj_scale_comp[2] if obj_scale_comp[2] != 0 else rel_scale[2],
+    )
+    rel_adjusted = mathutils.Matrix.LocRotScale(rel_loc, rel_rot, inst_scale_override)
+    old_mesh_prim_path = obj.get("remix_mesh_prim_path")
+    mesh_hash_det = uuid.uuid5(uuid.NAMESPACE_DNS, "remix-anchored:" + anchor_parent + ":" + (obj.name or "object")).hex[:16].upper()
+    mesh_path_new, _inst_path = author_new_mesh(
+        sublayer_stage, relative, report,
+        instance_parent_path=anchor_parent,
+        instance_local_matrix=rel_adjusted,
+        mesh_hash=mesh_hash_det,
+    )
+    if old_mesh_prim_path and isinstance(old_mesh_prim_path, str) and old_mesh_prim_path != mesh_path_new:
+        # Conservative: avoid deleting under possibly different anchor; warn about potential orphan.
+        report({"WARNING"}, f"Previous anchored mesh prim '{old_mesh_prim_path}' may be orphaned (now exporting to '{mesh_path_new}'); clean up manually in USD if needed.")
+    if "remix_reference_prim_path" in obj:
         try:
-            mprefix = str(mesh_path) + "/"
-            for o in bpy.data.objects:
-                if o == obj:
-                    continue
-                if getattr(o, "type", None) != "MESH":
-                    continue
-                holderp = o.get("remix_reference_prim_path")
-                if holderp and isinstance(holderp, str) and holderp.startswith(mprefix):
-                    ohide = o.get(
-                        "remix_hide_original_mesh",
-                        getattr(context.scene, "remix_hide_original_mesh", True),
-                    )
-                    if ohide:
-                        agg_hide = True
-                        break
+            del obj["remix_reference_prim_path"]
         except Exception:
-            agg_hide = bool(obj_hide)
-        holder = author_reference(
-            sublayer_stage, mesh_path, relative, agg_hide, report,
-            preferred_holder_path=obj.get("remix_reference_prim_path"),
-        )
-        obj["remix_reference_prim_path"] = holder
-    else:
-        mesh_path, _ = author_new_mesh(sublayer_stage, relative, report)
-        obj["remix_mesh_prim_path"] = mesh_path
+            try:
+                obj["remix_reference_prim_path"] = ""
+            except Exception:
+                pass
+    obj["remix_mesh_prim_path"] = mesh_path_new
     sublayer_stage.GetRootLayer().Save()
     obj["remix_processed"] = True
     obj["remix_mesh_file_path"] = asset_path
@@ -751,9 +866,4 @@ def export_mesh(context, obj, sublayer_stage, project_root, target_sublayer_path
     return True
 
 
-def get_safe_matrix_inverse(matrix):
-    """Inverse that falls back to identity for singular matrices."""
-    try:
-        return matrix.inverted()
-    except ValueError:
-        return mathutils.Matrix.Identity(4)
+
