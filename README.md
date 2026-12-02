@@ -51,6 +51,13 @@ For a source install, put `texconv.exe` into `rtx_remix_importer/texconv/` and i
 
 `Export Settings` controls scale, material inheritance, normal encoding and output folders. `Hide Target Mesh` and `Auto Apply Transforms` are hidden in the UI (behavior follows export rules). Capture list scanning runs once on scene load; `Exported Assets` and `Asset Processing` are merged into a collapsible **Legacy** panel. See [REMIX_RUNTIME_LIGHTS.ru.md](docs/REMIX_RUNTIME_LIGHTS.ru.md) for mesh-light and shaping runtime notes. Every write goes to the active target layer.
 
+## RTXIO texture packages
+
+After exporting the mod, open **Project → Pack RTXIO Textures** and choose a
+split size if needed. The operator uses the RTXIO packager from the add-on's
+`rtxio_bin` folder and writes `mod.pkg` and any fragments beside the active USD
+mod file. It preserves the USD layers and loose DDS files.
+
 ## Limits
 
 - Skinned meshes and non-USD sources (FBX/OBJ/glTF) are not supported.

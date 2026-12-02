@@ -1,4 +1,5 @@
 import bpy
+from .operators.rtxio_ops import PackRemixRTXIO
 from .properties import (
     register_properties,
     unregister_properties,
@@ -68,6 +69,7 @@ from .material_panel import (
 
 # List of all operator classes for registration
 operator_classes = [
+    PackRemixRTXIO,
     LoadRemixProject,
     SetTargetSublayer,
     CreateRemixSublayer,

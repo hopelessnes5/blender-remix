@@ -57,6 +57,7 @@ class PT_RemixProjectPanel(bpy.types.Panel):
         load_row = row_controls.row(align=True)
         load_row.enabled = bool(scene.remix_mod_file_path)
         load_row.operator(LoadRemixProject.bl_idname, icon='FILE_REFRESH', text='Reload Mod')
+        box.operator('remix.pack_rtxio_textures', icon='PACKAGE')
         box.prop(scene, 'remix_game_name')
 
         # --- Button to apply mod file changes ---
