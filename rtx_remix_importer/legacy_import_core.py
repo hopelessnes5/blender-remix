@@ -190,14 +190,9 @@ def get_mesh_data(usd_mesh_prim, context):
                 current_index += count
                 continue
             face_indices = tuple(indices[current_index : current_index + count])
-            # Triangulate if necessary
-            if count == 3:
-                faces.append(face_indices)
-            elif count == 4:
-                faces.append(face_indices)
-            else: # Triangulate N-gons using a simple fan
-                for i in range(1, count - 1):
-                    faces.append((face_indices[0], face_indices[i], face_indices[i+1]))
+            # Keep the original face topology so per-corner UVs and normals
+            # remain aligned with Blender's loop order.
+            faces.append(face_indices)
             current_index += count
 
         # Get UVs and normals
@@ -217,28 +212,23 @@ def extract_uv_data(mesh, time_code, indices, verts, faces):
     uvs_data = None
     primvars_api = UsdGeom.PrimvarsAPI(mesh.GetPrim())
     st_primvar = primvars_api.GetPrimvar("st")
-    
+
     if st_primvar:
         uv_values = st_primvar.Get(time_code)
         uv_indices = st_primvar.GetIndices(time_code)
-        uv_interpolation = st_primvar.GetInterpolation()
-        
+        if not uv_indices:
+            uv_indices = None
+        uv_interpolation = st_primvar.GetInterpolation() or UsdGeom.Tokens.constant
+
         if uv_values is not None:
-            if uv_indices and len(uv_indices) == len(indices):
-                uvs_data = (uv_values, uv_indices, uv_interpolation)
-            elif len(uv_values) == len(verts) and uv_interpolation == UsdGeom.Tokens.vertex:
-                uvs_data = (uv_values, indices, UsdGeom.Tokens.faceVarying)
-            elif len(uv_values) == len(faces) and uv_interpolation == UsdGeom.Tokens.uniform:
-                uvs_data = (uv_values, None, uv_interpolation)
-            elif len(uv_values) == len(indices) and uv_interpolation == UsdGeom.Tokens.faceVarying:
-                uvs_data = (uv_values, None, uv_interpolation)
-            else:
-                print(f"  Warning: UV primvar 'st' on {mesh.GetPrim().GetPath()} has unexpected size or interpolation '{uv_interpolation}'. Skipping UVs.")
+            # Preserve declared interpolation and optional index indirection.
+            # Resolve to Blender loops using interpolation rules (see apply_uv_data).
+            uvs_data = (uv_values, uv_indices, uv_interpolation)
         else:
             print(f"  Warning: UV primvar 'st' on {mesh.GetPrim().GetPath()} has no value data.")
     else:
         print(f"  Info: No 'st' UV primvar found on {mesh.GetPrim().GetPath()}")
-    
+
     return uvs_data
 
 
@@ -247,24 +237,22 @@ def extract_normals_data(mesh, time_code, indices, verts, up_axis_is_y):
     normals_data = None
     primvars_api = UsdGeom.PrimvarsAPI(mesh.GetPrim())
     normals_primvar = primvars_api.GetPrimvar("normals")
-    
+
     if normals_primvar:
         norm_values = normals_primvar.Get(time_code)
         norm_indices = normals_primvar.GetIndices(time_code)
-        norm_interpolation = normals_primvar.GetInterpolation()
-        
+        if not norm_indices:
+            norm_indices = None
+        norm_interpolation = normals_primvar.GetInterpolation() or UsdGeom.Tokens.vertex
+
         if norm_values is not None:
-            if norm_indices and len(norm_indices) == len(indices) and norm_interpolation == UsdGeom.Tokens.faceVarying:
-                normals_data = (norm_values, norm_indices, norm_interpolation)
-            elif len(norm_values) == len(verts) and norm_interpolation == UsdGeom.Tokens.vertex:
-                normals_data = (norm_values, None, norm_interpolation)
-            elif len(norm_values) == len(indices) and norm_interpolation == UsdGeom.Tokens.faceVarying:
-                normals_data = (norm_values, None, norm_interpolation)
-            else:
-                print(f"  Warning: Normals primvar on {mesh.GetPrim().GetPath()} has unexpected size or interpolation '{norm_interpolation}'. Skipping normals.")
+            # Preserve declared interpolation and indices; resolve per-loop later.
+            normals_data = (norm_values, norm_indices, norm_interpolation)
+        else:
+            print(f"  Warning: Normals primvar on {mesh.GetPrim().GetPath()} has no value data.")
     else:
         print(f"  Info: No 'normals' primvar found on {mesh.GetPrim().GetPath()}. Blender will calculate them.")
-    
+
     return normals_data
 
 
@@ -545,56 +533,82 @@ def apply_uv_data(bl_mesh, uvs_data, mesh_key_path_str):
     if not uvs_data:
         print(f"    No valid UV data found for {mesh_key_path_str}")
         return
-        
+
     uv_values, uv_indices, uv_interpolation = uvs_data
     uv_layer = bl_mesh.uv_layers.new(name="st")
-    
+
     if uv_interpolation == UsdGeom.Tokens.faceVarying:
         apply_face_varying_uvs(bl_mesh, uv_layer, uv_values, uv_indices, mesh_key_path_str)
-    elif uv_interpolation == UsdGeom.Tokens.vertex:
-        apply_vertex_uvs(bl_mesh, uv_layer, uv_values)
-    elif uv_interpolation == UsdGeom.Tokens.uniform and uv_indices is None:
+    elif uv_interpolation in (UsdGeom.Tokens.vertex, UsdGeom.Tokens.varying):
+        apply_vertex_uvs(bl_mesh, uv_layer, uv_values, uv_indices)
+    elif uv_interpolation == UsdGeom.Tokens.uniform:
         apply_uniform_uvs(bl_mesh, uv_layer, uv_values, mesh_key_path_str)
+    elif uv_interpolation == UsdGeom.Tokens.constant:
+        # Apply a single constant UV to all loops if provided.
+        if uv_values and len(uv_values) >= 1:
+            u, v = uv_values[0][0], uv_values[0][1]
+            loops_uv = [(u, v)] * len(bl_mesh.loops)
+            uv_layer.data.foreach_set("uv", [uv for pair in loops_uv for uv in pair])
+        else:
+            print(f"    Warning: Constant UV data missing for {mesh_key_path_str}. Skipping UVs.")
     else:
         print(f"    Warning: Unhandled UV interpolation '{uv_interpolation}' for {mesh_key_path_str}. Skipping UVs.")
 
 
 def apply_face_varying_uvs(bl_mesh, uv_layer, uv_values, uv_indices, mesh_key_path_str):
-    """Apply face-varying UV data."""
+    """Apply face-varying UV data (best-effort for legacy triangulated/fanned topology)."""
+    loops_uv = [(0.0, 0.0)] * len(bl_mesh.loops)
     if uv_indices:
-        # Indexed Face Varying
-        loops_uv = [(0,0)] * len(bl_mesh.loops)
+        # Legacy built faces by walking original faceVertexIndices in order and
+        # fanning N-gons into triangles; this assumes loop order matches that walk.
+        if len(uv_indices) != len(bl_mesh.loops):
+            print(f"    Warning: UV faceVarying index size mismatch for {mesh_key_path_str} (indices={len(uv_indices)}, loops={len(bl_mesh.loops)}). Skipping UVs.")
+            return
         for i, loop in enumerate(bl_mesh.loops):
             uv_idx = uv_indices[i]
             if 0 <= uv_idx < len(uv_values):
                 u, v = uv_values[uv_idx][0], uv_values[uv_idx][1]
                 loops_uv[loop.index] = (u, v)
+            else:
+                print(f"    Warning: UV faceVarying index out of range for {mesh_key_path_str} (index={uv_idx}). Skipping UVs.")
+                return
     elif len(uv_values) == len(bl_mesh.loops):
-        # Non-indexed Face Varying
-        loops_uv = [(uv[0], uv[1]) for uv in uv_values]
+        # Non-indexed Face Varying, assumes loop count matches original corners.
+        for i, loop in enumerate(bl_mesh.loops):
+            loops_uv[loop.index] = (uv_values[i][0], uv_values[i][1])
     else:
         print(f"    Warning: UV faceVarying data size mismatch for {mesh_key_path_str}. Skipping UVs.")
         return
-    
-    if loops_uv:
-        uv_layer.data.foreach_set("uv", [uv for pair in loops_uv for uv in pair])
+
+    uv_layer.data.foreach_set("uv", [uv for pair in loops_uv for uv in pair])
 
 
-def apply_vertex_uvs(bl_mesh, uv_layer, uv_values):
-    """Apply vertex UV data."""
-    loops_uv = [(0,0)] * len(bl_mesh.loops)
+def apply_vertex_uvs(bl_mesh, uv_layer, uv_values, uv_indices=None):
+    """Apply vertex/varying UV data with optional index indirection."""
+    loops_uv = [(0.0, 0.0)] * len(bl_mesh.loops)
+    num_verts = len(bl_mesh.vertices)
+    num_values = len(uv_values)
+    if uv_indices:
+        if len(uv_indices) < num_verts:
+            print("    Warning: UV vertex indices length is smaller than vertex count. Skipping UVs.")
+            return
     for loop in bl_mesh.loops:
         vert_idx = loop.vertex_index
-        if 0 <= vert_idx < len(uv_values):
-            u, v = uv_values[vert_idx][0], uv_values[vert_idx][1]
-            loops_uv[loop.index] = (u, v)
+        if vert_idx < 0 or vert_idx >= num_verts:
+            continue
+        src_idx = uv_indices[vert_idx] if uv_indices else vert_idx
+        if src_idx is None or src_idx < 0 or src_idx >= num_values:
+            print("    Warning: UV vertex value index out of range. Skipping UVs.")
+            return
+        u, v = uv_values[src_idx][0], uv_values[src_idx][1]
+        loops_uv[loop.index] = (u, v)
     uv_layer.data.foreach_set("uv", [uv for pair in loops_uv for uv in pair])
 
 
 def apply_uniform_uvs(bl_mesh, uv_layer, uv_values, mesh_key_path_str):
     """Apply uniform (per-face) UV data."""
     if len(uv_values) == len(bl_mesh.polygons):
-        loops_uv = [(0,0)] * len(bl_mesh.loops)
+        loops_uv = [(0.0, 0.0)] * len(bl_mesh.loops)
         for poly_idx, poly in enumerate(bl_mesh.polygons):
             u, v = uv_values[poly_idx][0], uv_values[poly_idx][1]
             for loop_idx in poly.loop_indices:
@@ -603,55 +617,94 @@ def apply_uniform_uvs(bl_mesh, uv_layer, uv_values, mesh_key_path_str):
     else:
         print(f"    Warning: UV uniform data size mismatch for {mesh_key_path_str}. Skipping UVs.")
 
-
 def apply_normals_data(bl_mesh, normals_data, mesh_key_path_str):
     """Apply normals data to Blender mesh."""
     if not normals_data:
         calc_normals_split_compatible(bl_mesh)
         return
-        
+
     norm_values, norm_indices, norm_interpolation = normals_data
-    set_mesh_auto_smooth_compatible(bl_mesh, True)
-    
-    if norm_interpolation == UsdGeom.Tokens.vertex:
-        apply_vertex_normals(bl_mesh, norm_values, mesh_key_path_str)
+
+    if norm_interpolation in (UsdGeom.Tokens.vertex, UsdGeom.Tokens.varying):
+        apply_vertex_normals(bl_mesh, norm_values, norm_indices, mesh_key_path_str)
     elif norm_interpolation == UsdGeom.Tokens.faceVarying:
         apply_face_varying_normals(bl_mesh, norm_values, norm_indices, mesh_key_path_str)
+    elif norm_interpolation == UsdGeom.Tokens.constant:
+        # Constant normals are unusual; fallback to auto if not easily mappable per-loop.
+        print(f"    Warning: Constant normal interpolation for {mesh_key_path_str}; using auto-calculated normals.")
+        calc_normals_split_compatible(bl_mesh)
     else:
         print(f"    Warning: Unhandled Normal interpolation '{norm_interpolation}' for {mesh_key_path_str}. Using auto-calculated normals.")
         calc_normals_split_compatible(bl_mesh)
 
 
-def apply_vertex_normals(bl_mesh, norm_values, mesh_key_path_str):
-    """Apply vertex normals."""
-    if len(norm_values) == len(bl_mesh.vertices):
-        flat_normals = [n for v in norm_values for n in v]
-        set_custom_normals_compatible(bl_mesh, flat_normals, from_vertices=True)
-    else:
-        print(f"    Warning: Normal vertex data size mismatch for {mesh_key_path_str}. Using auto-calculated normals.")
+def apply_vertex_normals(bl_mesh, norm_values, norm_indices, mesh_key_path_str):
+    """Apply vertex/varying normals with optional index indirection."""
+    num_verts = len(bl_mesh.vertices)
+    num_values = len(norm_values)
+    if norm_indices:
+        if len(norm_indices) < num_verts:
+            print(f"    Warning: Normal vertex indices length is smaller than vertex count for {mesh_key_path_str}. Using auto-calculated normals.")
+            set_mesh_auto_smooth_compatible(bl_mesh, False)
+            calc_normals_split_compatible(bl_mesh)
+            return
+    # Resolve per-vertex normals first
+    vert_normals = []
+    for v in range(num_verts):
+        src_idx = norm_indices[v] if norm_indices else v
+        if src_idx is None or src_idx < 0 or src_idx >= num_values:
+            print(f"    Warning: Normal vertex value index out of range for {mesh_key_path_str}. Using auto-calculated normals.")
+            set_mesh_auto_smooth_compatible(bl_mesh, False)
+            calc_normals_split_compatible(bl_mesh)
+            return
+        vert_normals.append(tuple(norm_values[src_idx]))
+    # Assign to loops by vertex (loop normals)
+    loop_normals = [(0.0, 0.0, 0.0)] * len(bl_mesh.loops)
+    for loop in bl_mesh.loops:
+        vi = loop.vertex_index
+        if 0 <= vi < len(vert_normals):
+            loop_normals[loop.index] = vert_normals[vi]
+    try:
+        set_mesh_auto_smooth_compatible(bl_mesh, True)
+        set_custom_normals_compatible(bl_mesh, loop_normals)
+    except Exception as e:
+        print(f"    Warning: Failed to set custom normals for {mesh_key_path_str}: {e}. Using auto-calculated normals.")
+        set_mesh_auto_smooth_compatible(bl_mesh, False)
         calc_normals_split_compatible(bl_mesh)
 
 
 def apply_face_varying_normals(bl_mesh, norm_values, norm_indices, mesh_key_path_str):
-    """Apply face-varying normals."""
+    """Apply face-varying normals (best-effort for legacy triangulated/fanned topology)."""
+    loop_normals = [(0.0, 0.0, 0.0)] * len(bl_mesh.loops)
     if norm_indices:
-        # Indexed Face Varying
-        if len(norm_indices) == len(bl_mesh.loops):
-            loop_normals = [(0,0,0)] * len(bl_mesh.loops)
-            for i, loop in enumerate(bl_mesh.loops):
-                norm_idx = norm_indices[i]
-                if 0 <= norm_idx < len(norm_values):
-                    loop_normals[loop.index] = tuple(norm_values[norm_idx])
-            set_custom_normals_compatible(bl_mesh, loop_normals)
-        else:
+        if len(norm_indices) != len(bl_mesh.loops):
             print(f"    Warning: Normal faceVarying index size mismatch for {mesh_key_path_str}. Using auto-calculated normals.")
+            set_mesh_auto_smooth_compatible(bl_mesh, False)
             calc_normals_split_compatible(bl_mesh)
+            return
+        for i, loop in enumerate(bl_mesh.loops):
+            norm_idx = norm_indices[i]
+            if 0 <= norm_idx < len(norm_values):
+                loop_normals[loop.index] = tuple(norm_values[norm_idx])
+            else:
+                print(f"    Warning: Normal faceVarying index out of range for {mesh_key_path_str}. Using auto-calculated normals.")
+                set_mesh_auto_smooth_compatible(bl_mesh, False)
+                calc_normals_split_compatible(bl_mesh)
+                return
     elif len(norm_values) == len(bl_mesh.loops):
-        # Non-indexed Face Varying
-        loop_normals = [tuple(n) for n in norm_values]
-        set_custom_normals_compatible(bl_mesh, loop_normals)
+        for i, loop in enumerate(bl_mesh.loops):
+            loop_normals[loop.index] = tuple(norm_values[i])
     else:
         print(f"    Warning: Normal faceVarying data size mismatch for {mesh_key_path_str}. Using auto-calculated normals.")
+        set_mesh_auto_smooth_compatible(bl_mesh, False)
+        calc_normals_split_compatible(bl_mesh)
+        return
+    try:
+        set_mesh_auto_smooth_compatible(bl_mesh, True)
+        set_custom_normals_compatible(bl_mesh, loop_normals)
+    except Exception as e:
+        print(f"    Warning: Failed to set custom normals for {mesh_key_path_str}: {e}. Using auto-calculated normals.")
+        set_mesh_auto_smooth_compatible(bl_mesh, False)
         calc_normals_split_compatible(bl_mesh)
 
 
@@ -889,4 +942,4 @@ def import_rtx_remix_usd_with_materials(context, usd_file_path, import_materials
         error_msg = f"Unexpected error during import: {e}"
         print(error_msg)
         traceback.print_exc()
-        return None, None, None, error_msg 
+        return None, None, None, error_msg

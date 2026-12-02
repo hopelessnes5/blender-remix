@@ -763,6 +763,7 @@ def _write_ingested_mesh_asset_impl(stage, obj, context, mesh_name_sanitized, po
 
         normal_matrix = points_matrix.to_3x3().inverted_safe().transposed()
         corner_normals = get_corner_normals_compatible(mesh_data)
+        is_reflected = points_matrix.determinant() < 0.0
         slots = eval_obj.material_slots
         groups = []
         for poly in mesh_data.polygons:
@@ -794,14 +795,29 @@ def _write_ingested_mesh_asset_impl(stage, obj, context, mesh_name_sanitized, po
                 points.append((co[0], co[1], co[2]))
             mesh_api.CreatePointsAttr().Set(Vt.Vec3fArray(points))
             mesh_api.CreateFaceVertexCountsAttr().Set(Vt.IntArray([len(poly.vertices) for poly in polygons]))
-            mesh_api.CreateFaceVertexIndicesAttr().Set(Vt.IntArray([remap[index] for poly in polygons for index in poly.vertices]))
+            if is_reflected:
+                face_indices = []
+                for poly in polygons:
+                    inds = [remap[index] for index in poly.vertices]
+                    inds.reverse()
+                    face_indices.extend(inds)
+                mesh_api.CreateFaceVertexIndicesAttr().Set(Vt.IntArray(face_indices))
+            else:
+                mesh_api.CreateFaceVertexIndicesAttr().Set(Vt.IntArray([remap[index] for poly in polygons for index in poly.vertices]))
             mesh_api.CreateOrientationAttr().Set(UsdGeom.Tokens.rightHanded)
             mesh_api.CreateDoubleSidedAttr().Set(False)
             mesh_api.CreateSubdivisionSchemeAttr().Set(UsdGeom.Tokens.none)
             mesh_api.CreateVisibilityAttr().Set(UsdGeom.Tokens.inherited)
             mesh_prim.CreateAttribute('no_delete', Sdf.ValueTypeNames.Bool, custom=True).Set(True)
             mesh_api.CreateExtentAttr().Set(Vt.Vec3fArray([Gf.Vec3f(*[min(p[a] for p in points) for a in range(3)]), Gf.Vec3f(*[max(p[a] for p in points) for a in range(3)])]))
-            loops = [index for poly in polygons for index in poly.loop_indices]
+            if is_reflected:
+                loops = []
+                for poly in polygons:
+                    poly_loops = list(poly.loop_indices)
+                    poly_loops.reverse()
+                    loops.extend(poly_loops)
+            else:
+                loops = [index for poly in polygons for index in poly.loop_indices]
             if mesh_data.uv_layers and mesh_data.uv_layers.active:
                 uvs = mesh_data.uv_layers.active.data
                 values = [(uvs[index].uv[0], uvs[index].uv[1]) for index in loops]

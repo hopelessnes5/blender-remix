@@ -32,7 +32,9 @@ The official Toolkit is a Kit-based application (`lightspeed.trex.*` extensions)
 | Captured materials → viewport materials | `lightspeed.tool.material.core`, `omni.flux.asset_importer.core` | ✅ | imported materials build as standard Principled BSDF (transmission layer for AperturePBR_Translucent values); export still authors the bundled `AperturePBR*.mdl` shaders into USD |
 | Instance / selection tree editing | `lightspeed.trex.selection_tree.widget` | 🟡 | one Blender object per `inst_<hash>_N`, mesh data shared per prototype; no prototype tree UI |
 | Per-instance render state / material metadata | mesh and material panes | 🟡 | reads `metadata:*` and legacy `primvars:_remix_metadata`; binding resolution uses the direct relationship, composed bindings and prototype/child fallbacks |
-| Lights → Blender lights (Sphere / Disk / Cylinder / Rect / Distant) | light replacement | ✅ | intensity, color, radius, shaping cone |
+| Lights → Blender lights (Sphere / Disk / Cylinder / Rect / Distant) | light replacement | ✅ | intensity, color, radius, shaping cone (runtime shaping supported per sources; see caveats below) |
+| Mesh-light (mesh lights) | — | ⛔ | Not recommended in Remix runtime; no confirmed support in reviewed sources (see [REMIX_RUNTIME_LIGHTS.ru.md](REMIX_RUNTIME_LIGHTS.ru.md)). |
+| Shaping (cone/softness) for Rect/Disk/Sphere | — | 🟡 | Supported in runtime per sources (CPU→GPU, shader falloff); some forks may show static-light sleep/game-light merge effects (see [REMIX_RUNTIME_LIGHTS.ru.md](REMIX_RUNTIME_LIGHTS.ru.md)). Not verified in-game. |
 | Cameras → Blender camera + align view | stage camera | ✅ | `Select Imported Camera`, `Align View to Imported Camera` |
 | Unit handling on import | ingest `ApplyUnitScale` | 🟡 | direct backend reads the capture's `metersPerUnit`; the legacy backend still uses only `Capture Scale` |
 

@@ -461,6 +461,7 @@ def write_asset(stage, context, obj, points_matrix, up_axis, project_root,
 
         normal_matrix = points_matrix.to_3x3().inverted_safe().transposed()
         corner_normals = get_corner_normals_compatible(mesh_data)
+        is_reflected = points_matrix.determinant() < 0.0
         mesh_hash = None
         inst_val = obj.get("usd_instance_path")
         if inst_val:
@@ -520,9 +521,17 @@ def write_asset(stage, context, obj, points_matrix, up_axis, project_root,
             api.CreateFaceVertexCountsAttr().Set(
                 Vt.IntArray([len(poly.vertices) for poly in polygons])
             )
-            api.CreateFaceVertexIndicesAttr().Set(
-                Vt.IntArray([remap[i] for poly in polygons for i in poly.vertices])
-            )
+            if is_reflected:
+                face_indices = []
+                for poly in polygons:
+                    inds = [remap[i] for i in poly.vertices]
+                    inds.reverse()
+                    face_indices.extend(inds)
+                api.CreateFaceVertexIndicesAttr().Set(Vt.IntArray(face_indices))
+            else:
+                api.CreateFaceVertexIndicesAttr().Set(
+                    Vt.IntArray([remap[i] for poly in polygons for i in poly.vertices])
+                )
             api.CreateOrientationAttr().Set(UsdGeom.Tokens.rightHanded)
             api.CreateDoubleSidedAttr().Set(False)
             api.CreateSubdivisionSchemeAttr().Set(UsdGeom.Tokens.none)
@@ -546,7 +555,14 @@ def write_asset(stage, context, obj, points_matrix, up_axis, project_root,
                     "displayOpacity", Sdf.ValueTypeNames.FloatArray, UsdGeom.Tokens.vertex
                 ).Set(Vt.FloatArray([float(opacity[old]) for old in vertex_indices]))
 
-            loops = [i for poly in polygons for i in poly.loop_indices]
+            if is_reflected:
+                loops = []
+                for poly in polygons:
+                    poly_loops = list(poly.loop_indices)
+                    poly_loops.reverse()
+                    loops.extend(poly_loops)
+            else:
+                loops = [i for poly in polygons for i in poly.loop_indices]
             if mesh_data.uv_layers and mesh_data.uv_layers.active:
                 uv_data = mesh_data.uv_layers.active.data
                 values = [Gf.Vec2f(uv_data[i].uv[0], uv_data[i].uv[1]) for i in loops]
@@ -577,7 +593,11 @@ def write_asset(stage, context, obj, points_matrix, up_axis, project_root,
             else:
                 material_path = _author_default_material(stage, str(part_path), part_name)
 
-        stage.GetRootLayer().Save()
+        asset_layer = stage.GetRootLayer()
+        if not asset_layer.Save():
+            asset_path = asset_layer.realPath or asset_layer.identifier or "<unknown asset layer>"
+            report({"ERROR"}, f"Failed to save geometry asset layer: {asset_path}")
+            return None
         return asset_mesh_path, material_path
     except Exception:
         report({"ERROR"}, f"Could not write mesh asset for {obj.name}")
@@ -783,7 +803,11 @@ def export_mesh(context, obj, sublayer_stage, project_root, target_sublayer_path
             preferred_holder_path=obj.get("remix_reference_prim_path"),
         )
         obj["remix_reference_prim_path"] = holder
-        sublayer_stage.GetRootLayer().Save()
+        target_layer = sublayer_stage.GetRootLayer()
+        if not target_layer.Save():
+            target_path = target_layer.realPath or target_layer.identifier or target_sublayer_path
+            report({"ERROR"}, f"Failed to save target sublayer layer: {target_path}. Geometry asset may have been written to: {asset_path} (leftover file).")
+            return False
         obj["remix_processed"] = True
         obj["remix_mesh_file_path"] = asset_path
         obj["remix_material_path"] = str(material_path) if material_path else ""
@@ -859,7 +883,11 @@ def export_mesh(context, obj, sublayer_stage, project_root, target_sublayer_path
             except Exception:
                 pass
     obj["remix_mesh_prim_path"] = mesh_path_new
-    sublayer_stage.GetRootLayer().Save()
+    target_layer = sublayer_stage.GetRootLayer()
+    if not target_layer.Save():
+        target_path = target_layer.realPath or target_layer.identifier or target_sublayer_path
+        report({"ERROR"}, f"Failed to save target sublayer layer: {target_path}. Geometry asset may have been written to: {asset_path} (leftover file).")
+        return False
     obj["remix_processed"] = True
     obj["remix_mesh_file_path"] = asset_path
     obj["remix_material_path"] = str(material_path) if material_path else ""

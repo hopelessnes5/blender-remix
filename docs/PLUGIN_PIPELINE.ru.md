@@ -39,8 +39,8 @@
 8. `ui/operators/project_ops.py:247-276` — `SetTargetSublayer` через write guard записывает `remix_active_sublayer_path`.
 9. `ui/operators/project_ops.py:278-510` — создание подслоя или добавление существующего: папка `<имя>/<имя>.usda`, метаданные Remix (0–100, 24 fps, metersPerUnit=1), ссылка в активный слой, перезагрузка проекта.
 10. `ui/operators/project_ops.py:512-590` — создание `mod.usda`: запрет перезаписи, ось Z, метаданные, назначение активным и загрузка.
-11. `ui/project_panel.py:6-205` — панель проекта: выбор мода, Create/Reload, дерево подслоёв, кнопки экспорта, Hide/Restore, список экспортированных ассетов.
-12. `ui/project_panel.py:207-232` — настройки экспорта: масштаб, авто-применение трансформаций, кодировка нормалей, наследование материала, скрытие исходного меша, якорь, папки.
+11. `ui/project_panel.py:6-205` — панель проекта: выбор мода, Create/Reload, дерево подслоёв, объединённые **Export + Export Settings**, кнопки Hide/Restore; блоки **Exported Assets + Asset Processing** вынесены в сворачиваемую секцию **Legacy** (по умолчанию закрыта).
+12. `ui/project_panel.py:207-232` — настройки экспорта (в UI): масштаб, кодировка нормалей, наследование материала, якорь, папки; переключатели авто-применения трансформаций и скрытия исходного меша скрыты из интерфейса (логика сохранена, поведение задаётся правилами экспорта).
 
 ---
 
@@ -72,7 +72,7 @@
 11. `blender_bridge/mesh.py:14-64` — один Mesh ID на прототип: `from_pydata`, UV `st`, normal mode, проповки `usd_prim_path`/`remix_mesh_hash`/`source_layer`.
 12. `blender_bridge/scene_builder.py:244-314` — объекты на инстансы с общим Mesh ID; материалы через `resolve_bound_material_path()` и `assign_material()`; если инстансов нет, прототипы импортируются напрямую.
 13. `blender_bridge/scene_builder.py:316-347` — света и камеры; в сцену пишутся `source_capture_path`, `project_id`, `remix_import_backend`, `remix_import_unit_scale`.
-14. `light_utils.py:20-347` — типы USD-светов в Blender, `energy = intensity·2^exposure·1000·scene_scale²`, один Light ID на группу одинаковых параметров.
+14. `light_utils.py:20-347` — типы USD-светов в Blender, `energy = intensity × 2^exposure` 1:1 (без `×1000`, без `scene_scale²`); импорт симметричен новому экспорту (`light_export.py` пишет `inputs:intensity = bl_light.energy`), один Light ID на группу одинаковых параметров.
 15. `legacy_import_core.py:847-892` — старый путь: stage → контекст → коллекции → материалы/света/камеры/меши → finalize; при ошибке `(None, None, None, msg)`.
 16. `import_core.py:58-109, 151-173` — откат direct-импорта: снимок ID/ключей/кэшей, `rollback()`, затем либо `USDImportError`, либо legacy-фолбэк. Это единственный полный rollback в плагине.
 
@@ -123,7 +123,7 @@
 17. `mesh_export.py:235-360` — `write_asset()`: каркас `/ReferenceTarget/XForms`, `visibility = inherited` на корне/группе/меше, точки в локальном пространстве прототипа, extent, UV `st`, нормали `faceVarying`, `no_delete = true`; материал пишется только при снятой галочке наследования.
 17a. `mesh_export.py:204-270` — сохранение vertex colors: `displayColor` (`color3f[]`) и `displayOpacity` (`float[]`) с `interpolation = vertex` берутся из color attributes Blender или из исходного USD-меша захвата (флаг `isVertexColorBakedLighting` означает запеченное освещение).
 18. `mesh_export.py:363-431` — `_remove_spec()`, `_holder_for()` и `author_reference()`: для каждого экспортируемого объекта создаётся отдельный `ref_<uuid>`-холдер; повторный экспорт того же объекта переиспользует свой холдер (`obj["remix_reference_prim_path"]`); соседние `ref_*` не удаляются; есть переопределения на объект `remix_hide_original_mesh` / `remix_inherit_parent_material` с фолбэком на сцену; `hide_original` агрегируется по всем объектам на одном `mesh_path`; при коллизии базовых имён ассетов добавляется детерминированный суффикс.
-19. `mesh_export.py:392-432` — `hide_original=True` даёт `over mesh_<HASH> (references = None)`; `False` — `over mesh_<HASH>` без маски, то есть добавление к целевому мешу с сохранением исходной геометрии. В обоих случаях на этом же prime мод-слой пишет `visibility = inherited`: capture часто держит `visibility = invisible`, и одного `inherited` внутри ассета недостаточно — USD поднимается к родителю и находит `invisible`.
+19. `mesh_export.py:392-432` — `hide_original=True` даёт `over mesh_<HASH> (references = None)`; `False` — `over mesh_<HASH>` без маски, то есть добавление к целевому мешу с сохранением исходной геометрии. В обоих случаях на этом же prime мод-слой пишет `visibility = inherited`: capture часто держит `visibility = invisible`, и одного `inherited` внутри ассета недостаточно — USD поднимается к родителю и находит `invisible`. В текущем правиле (A) без якоря маска включается принудительно; скрытые свойство/переключатель больше не влияют на экспорт.
 20. `mesh_export.py:433-500` — `author_new_mesh()` и `export_mesh()`: относительный путь ассета, сохранение mod-слоя, флаги `remix_processed`/`remix_mesh_file_path`/`remix_material_path`.
 
 ### 5.4 Материал: наследование или экспорт из нод

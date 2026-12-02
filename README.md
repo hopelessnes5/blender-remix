@@ -27,7 +27,7 @@ For a source install, put `texconv.exe` into `rtx_remix_importer/texconv/` and i
 3. Place replacements and press `Export Selected Meshes/Lights` or `Export Selected Materials`.
 4. Use `Hide Selected Meshes` / `Restore Hidden Meshes` to mask captured geometry without exporting it.
 
-`Export Settings` controls the target mesh, scale, material inheritance, hide-original mode, normal encoding and output folders. Every write goes to the active target layer.
+`Export Settings` controls scale, material inheritance, normal encoding and output folders. `Hide Target Mesh` and `Auto Apply Transforms` are hidden in the UI (behavior follows export rules). Capture list scanning runs once on scene load; `Exported Assets` and `Asset Processing` are merged into a collapsible **Legacy** panel. See [REMIX_RUNTIME_LIGHTS.ru.md](docs/REMIX_RUNTIME_LIGHTS.ru.md) for mesh-light and shaping runtime notes. Every write goes to the active target layer.
 
 ## Limits
 
