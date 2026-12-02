@@ -1,5 +1,7 @@
 # Официальный RTX Remix Toolkit: создание проекта и Apply
 
+<p align="center"><a href="README.ru.md">Главная</a> · <a href="PLUGIN_PIPELINE.ru.md">Пайплайн</a> · <a href="PARITY.ru.md">Паритет</a> · <a href="AUDIT_CURRENT.ru.md">Статус аудита</a></p>
+
 Продолжение документов [замена меша](TOOLKIT_REPLACEMENT_PIPELINE.ru.md) и [рабочие процессы](TOOLKIT_WORKFLOWS.ru.md). Здесь — создание проекта через wizard и применение результатов ComfyUI через Apply.
 
 ## Источники

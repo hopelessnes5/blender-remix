@@ -1,5 +1,7 @@
 # Feature parity and backend details
 
+<p align="center"><a href="../README.md">Home</a> · <a href="PARITY.ru.md">Русский</a> · <a href="PLUGIN_PIPELINE.ru.md">Pipeline (Russian)</a> · <a href="AUDIT_CURRENT.ru.md">Audit status (Russian)</a></p>
+
 Status snapshot: 1 November 2026. [Back to README](../README.md) · [Русский](PARITY.ru.md).
 
 The README badges and progress map are generated from these tables by `python tools/generate_progress.py`.

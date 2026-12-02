@@ -1,16 +1,38 @@
-> В этом проекте используется код, сгенерированный ИИ.
+<p align="center"><a href="../README.md">English</a> · <b>Русский</b></p>
 
-[English](../README.md) · **Русский**
+<h1 align="center">Remix Toolkit для Blender</h1>
 
-# Remix Toolkit для Blender
+<p align="center"><em>Открывайте захваты RTX Remix в Blender и экспортируйте замены в свой мод.</em></p>
 
-Импорт захватов RTX Remix и экспорт заменённых мешей, материалов и источников света в мод Remix (`mod.usda`) прямо из Blender. Без RTX Remix Toolkit, Omniverse Kit и фоновых сервисов.
+<p align="center">
+  <a href="https://github.com/hopelessnes5/blender-remix/releases/latest"><img src="https://img.shields.io/github/v/release/hopelessnes5/blender-remix?label=version" alt="Latest version"></a>
+  <a href="https://github.com/hopelessnes5/blender-remix/commits/dev/"><img src="https://img.shields.io/github/last-commit/hopelessnes5/blender-remix/dev?label=last%20commit" alt="Last commit on dev"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Wine-64748b" alt="Windows and Wine">
+  <img src="https://img.shields.io/badge/format-OpenUSD-3fb950" alt="OpenUSD">
+</p>
 
-[Релизы](https://github.com/hopelessnes5/blender-remix/releases) · [Сравнение возможностей](PARITY.ru.md) · [Проблемы](https://github.com/hopelessnes5/blender-remix/issues) · [Как работает плагин](PLUGIN_PIPELINE.ru.md) · [Исследование рантайма света](REMIX_RUNTIME_LIGHTS.ru.md)
+<p align="center">
+  <a href="#быстрый-старт">Быстрый старт</a> ·
+  <a href="PARITY.ru.md">Паритет</a> ·
+  <a href="PLUGIN_PIPELINE.ru.md">Пайплайн</a> ·
+  <a href="https://github.com/hopelessnes5/blender-remix/issues">Проблемы</a>
+</p>
 
-Проект не связан с NVIDIA. RTX Remix, RTX Remix Toolkit и материалы AperturePBR принадлежат NVIDIA.
+## За 30 секунд
 
-## Установка
+Импортируйте захват, измените меши, материалы или свет в Blender и экспортируйте замены в целевой подслой мода Remix. Аддон использует встроенные в Blender библиотеки OpenUSD и работает без отдельных RTX Remix Toolkit, Omniverse Kit и фоновых сервисов.
+
+| Что нужно сделать | Где это сделать |
+| --- | --- |
+| Открыть захват | Импорт в панели **RTX Remix** |
+| Заменить меши или свет | **Export Selected Meshes/Lights** |
+| Заменить материал | **Export Selected Materials** |
+| Скрыть или восстановить захваченный меш | **Hide Selected Meshes** / **Restore Hidden Meshes** |
+| Посмотреть изменения мода в Blender | **Apply Mod File Changes** (экспериментально) |
+
+## Быстрый старт
+
+### Установка
 
 Нужен Blender 4.0+ под Windows (или Wine в Linux). В ZIP релиза уже включён `texconv`.
 
@@ -20,7 +42,7 @@
 
 При установке из исходников положите `texconv.exe` в `rtx_remix_importer/texconv/` и установите папку `rtx_remix_importer`. Если Blender не видит изменения кода, удалите папки `__pycache__` и перезапустите его.
 
-## Использование
+### Экспорт первой замены
 
 1. Откройте панель **RTX Remix** на боковой панели 3D Viewport (`N`) и импортируйте захват.
 2. Укажите файл мода (`mod.usda`) и целевой подслой.
@@ -38,3 +60,5 @@
 ## Благодарности
 
 На основе оригинального *Remix Toolkit for Blender* от sambow23; форк сопровождает [hopelessnes5](https://github.com/hopelessnes5/). Порты кода NVIDIA сохраняют заголовки атрибуции Apache-2.0.
+
+В этом проекте используется код, сгенерированный ИИ. Проект независим от NVIDIA. RTX Remix, RTX Remix Toolkit и материалы AperturePBR принадлежат NVIDIA.

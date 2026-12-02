@@ -1,16 +1,38 @@
-> This project uses AI-generated code.
+<p align="center"><b>English</b> · <a href="docs/README.ru.md">Русский</a></p>
 
-**English** · [Русский](docs/README.ru.md)
+<h1 align="center">Remix Toolkit for Blender</h1>
 
-# Remix Toolkit for Blender
+<p align="center"><em>Open RTX Remix captures in Blender. Build replacements and export them into your mod.</em></p>
 
-Import RTX Remix captures and export replacement meshes, materials and lights into a Remix mod (`mod.usda`) from Blender. No RTX Remix Toolkit, Omniverse Kit or background service.
+<p align="center">
+  <a href="https://github.com/hopelessnes5/blender-remix/releases/latest"><img src="https://img.shields.io/github/v/release/hopelessnes5/blender-remix?label=version" alt="Latest version"></a>
+  <a href="https://github.com/hopelessnes5/blender-remix/commits/dev/"><img src="https://img.shields.io/github/last-commit/hopelessnes5/blender-remix/dev?label=last%20commit" alt="Last commit on dev"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Wine-64748b" alt="Windows and Wine">
+  <img src="https://img.shields.io/badge/format-OpenUSD-3fb950" alt="OpenUSD">
+</p>
 
-[Releases](https://github.com/hopelessnes5/blender-remix/releases) · [Feature parity](docs/PARITY.md) · [Issues](https://github.com/hopelessnes5/blender-remix/issues) · [How the plugin works](docs/PLUGIN_PIPELINE.ru.md)
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="docs/PARITY.md">Feature parity</a> ·
+  <a href="docs/PLUGIN_PIPELINE.ru.md">Pipeline</a> ·
+  <a href="https://github.com/hopelessnes5/blender-remix/issues">Issues</a>
+</p>
 
-Not affiliated with NVIDIA. RTX Remix, the RTX Remix Toolkit and AperturePBR materials belong to NVIDIA.
+## The 30-second version
 
-## Install
+Import a capture, edit meshes, materials or lights in Blender, and export replacements into a target sublayer of your Remix mod. The add-on runs in Blender using its bundled OpenUSD bindings. It requires no separate RTX Remix Toolkit, Omniverse Kit or background service.
+
+| What you want to do | Where to do it |
+| --- | --- |
+| Inspect a capture | Import it from the RTX Remix sidebar |
+| Replace meshes or lights | **Export Selected Meshes/Lights** |
+| Replace a material | **Export Selected Materials** |
+| Hide or restore a captured mesh | **Hide Selected Meshes** / **Restore Hidden Meshes** |
+| Preview existing mod changes in Blender | **Apply Mod File Changes** (experimental) |
+
+## Quick start
+
+### Install
 
 Requires Blender 4.0+ on Windows (or Wine on Linux). The release zip bundles `texconv`.
 
@@ -20,7 +42,7 @@ Requires Blender 4.0+ on Windows (or Wine on Linux). The release zip bundles `te
 
 For a source install, put `texconv.exe` into `rtx_remix_importer/texconv/` and install the `rtx_remix_importer` folder. If Blender ignores code changes, delete the `__pycache__` folders and restart.
 
-## Usage
+### Export your first replacement
 
 1. Open the **RTX Remix** panel in the 3D Viewport sidebar (`N`) and import a capture.
 2. Set the mod file (`mod.usda`) and choose the target sublayer.
@@ -38,3 +60,5 @@ For a source install, put `texconv.exe` into `rtx_remix_importer/texconv/` and i
 ## Credits
 
 Based on the original *Remix Toolkit for Blender* by sambow23; maintained by [hopelessnes5](https://github.com/hopelessnes5/). Ported NVIDIA code keeps its Apache-2.0 attribution headers.
+
+This project uses AI-generated code. It is independent of NVIDIA. RTX Remix, the RTX Remix Toolkit and AperturePBR materials belong to NVIDIA.

@@ -1,5 +1,7 @@
 # Сравнение возможностей и детали backend
 
+<p align="center"><a href="README.ru.md">Главная</a> · <a href="PARITY.md">English</a> · <a href="PLUGIN_PIPELINE.ru.md">Пайплайн</a> · <a href="AUDIT_CURRENT.ru.md">Статус аудита</a></p>
+
 Снимок статуса: 1 ноября 2026. [К README](README.ru.md) · [English](PARITY.md).
 
 Бейджи и карта прогресса в README генерируются из этих таблиц командой `python tools/generate_progress.py`.

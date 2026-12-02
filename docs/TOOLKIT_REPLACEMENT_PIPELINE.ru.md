@@ -1,5 +1,7 @@
 # Замена меша в RTX Remix Toolkit: по шагам
 
+<p align="center"><a href="README.ru.md">Главная</a> · <a href="PLUGIN_PIPELINE.ru.md">Пайплайн</a> · <a href="PARITY.ru.md">Паритет</a> · <a href="AUDIT_CURRENT.ru.md">Статус аудита</a></p>
+
 Документ составлен по исходникам установленного Toolkit в `O:\RTX Remix Toolkit` и эталонным USD-файлам. Это описание того, **что делает Toolkit**, а не нашего аддона. Пути ниже — от `O:\RTX Remix Toolkit`, если не указано иначе.
 
 Остальные рабочие процессы Toolkit (слои, capture, материалы, текстуры, упаковка): [TOOLKIT_WORKFLOWS.ru.md](TOOLKIT_WORKFLOWS.ru.md).

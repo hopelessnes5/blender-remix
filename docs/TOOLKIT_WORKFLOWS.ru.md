@@ -1,5 +1,7 @@
 # Официальный RTX Remix Toolkit: остальные рабочие процессы
 
+<p align="center"><a href="README.ru.md">Главная</a> · <a href="PLUGIN_PIPELINE.ru.md">Пайплайн</a> · <a href="PARITY.ru.md">Паритет</a> · <a href="AUDIT_CURRENT.ru.md">Статус аудита</a></p>
+
 Продолжение документа [замена меша](TOOLKIT_REPLACEMENT_PIPELINE.ru.md). Здесь описаны слои, capture, материалы, текстуры и упаковка мода. Источник — исходники установленного Toolkit в `O:\RTX Remix Toolkit\exts\`. Пути ниже сокращены до `exts/`.
 
 Создание проекта и Apply ComfyUI: [TOOLKIT_APPLY_AND_SETUP.ru.md](TOOLKIT_APPLY_AND_SETUP.ru.md).

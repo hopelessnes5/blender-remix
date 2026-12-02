@@ -1,5 +1,7 @@
 # Исследование рантайма Remix: mesh-light и shaping (только чтение исходников)
 
+<p align="center"><a href="README.ru.md">Главная</a> · <a href="PLUGIN_PIPELINE.ru.md">Пайплайн</a> · <a href="PARITY.ru.md">Паритет</a> · <a href="AUDIT_CURRENT.ru.md">Статус аудита</a></p>
+
 Этот документ фиксирует результаты **только чтения исходников** (без запуска игры и без проверки в реальном RTX Remix runtime). Выводы предназначены для принятия решений по аддону Blender Remix Toolkit.
 
 ## Область и источники

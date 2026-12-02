@@ -1,5 +1,7 @@
 # Очистка суффиксов текстур мода
 
+<p align="center"><a href="README.ru.md">Главная</a> · <a href="PLUGIN_PIPELINE.ru.md">Пайплайн</a> · <a href="PARITY.ru.md">Паритет</a> · <a href="AUDIT_CURRENT.ru.md">Статус аудита</a></p>
+
 Скрипт `tools/clean_mod_texture_suffixes.py` анализирует одну папку мода.
 Он убирает экспортные окончания `.a.rtex`, `.n.rtex`, `.r.rtex`, `.m.rtex`,
 `.e.rtex`, `.s.rtex`, `.o.rtex` перед `.dds`, в том числе старый вариант с

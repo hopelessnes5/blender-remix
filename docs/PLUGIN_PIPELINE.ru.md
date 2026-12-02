@@ -1,5 +1,7 @@
 # Что делает плагин RTX Remix: по шагам
 
+<p align="center"><a href="README.ru.md">Главная</a> · <a href="PARITY.ru.md">Паритет</a> · <a href="AUDIT_CURRENT.ru.md">Статус аудита</a></p>
+
 Документ составлен по исходникам `F:/repos/blender-remix/rtx_remix_importer/`. Ссылки вида `export_operator.py:1977` означают путь от этой папки. Это описание текущего кода, включая узкие места.
 
 ## Источники по разделам

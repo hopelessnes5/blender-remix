@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Blender Remix Toolkit",
     "author": "hopelessness, CR(legacy)",
-    "version": (0, 5, 0),
+    "version": (0, 6, 0),
     "blender": (4, 0, 0),
     "description": "An alternative to the official NVIDIA RTX Remix Toolkit. Imports RTX Remix captures and export assets back in a RTX Remix compatible format.",
     "doc_url": "https://github.com/hopelessnes5/blender-remix",
